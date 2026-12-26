@@ -103,6 +103,12 @@ td.m,.row button{touch-action:manipulation}
     <button id="vTrend">추이</button>
     <button id="vEdit">목표 편집</button>
   </div>
+  <div class="bar noprint">
+    <button id="exp">⬇ 전체 백업</button>
+    <button id="imp">⬆ 불러오기</button>
+    <input type="file" id="file" accept=".txt,.json,text/plain,application/json" hidden>
+  </div>
+  <div id="bkMsg" class="hint noprint"></div>
   <div class="bar">
     <button id="prev" class="noprint" aria-label="지난 주">◀</button>
     <div class="range" id="range"></div>
@@ -115,11 +121,8 @@ td.m,.row button{touch-action:manipulation}
   <div class="bar noprint" id="tools">
     <button class="primary" id="print">인쇄</button>
     <button id="img">이미지로 저장/공유</button>
-    <button id="exp">백업 내보내기</button>
-    <button id="imp">백업 불러오기</button>
-    <input type="file" id="file" accept=".json,application/json" hidden>
   </div>
-  <p class="hint noprint">기록은 이 기기의 이 브라우저에만 저장됩니다. 가끔 ‘백업 내보내기’를 해 두세요. 인쇄 버튼이 반응하지 않으면 이미지로 저장해서 인쇄하세요.</p>
+  <p class="hint noprint">기록은 이 기기의 이 브라우저에만 저장됩니다. 가끔 ‘전체 백업’을 눌러 ‘파일에 저장’ 해 두세요. 인쇄 버튼이 반응하지 않으면 이미지로 저장해서 인쇄하세요.</p>
   <div id="imgs"></div>
 </div>
 
@@ -566,22 +569,26 @@ $('img').onclick=()=>{
   }catch(err){warn('이미지 처리 중 오류: '+err.message);}
 };
 
+let bkUrl='';
 $('exp').onclick=()=>{
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}));
-  a.download=`위클리백업_${keyOf(new Date())}.json`;
-  a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  // 아이폰 공유 창이 받아 주도록 .txt 로 만든다. 공유 창이 안 열리면 내려받기 링크를 쓴다
+  const name=`위클리백업_${keyOf(new Date())}.txt`;
+  const file=new File([JSON.stringify(db)],name,{type:'text/plain'});
+  if(bkUrl) URL.revokeObjectURL(bkUrl);
+  bkUrl=URL.createObjectURL(file);
+  const n=Object.keys(db.weeks).filter(w=>hasData(w)||db.weeks[w].memo).length;
+  $('bkMsg').innerHTML=`${n}주치 기록과 목표를 담았습니다. <a href="${bkUrl}" download="${name}">⬇ ${name} 내려받기</a>`;
+  if(navigator.canShare&&navigator.canShare({files:[file]})) navigator.share({files:[file]}).catch(()=>{});
 };
 $('imp').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';
   if(!f) return;
   try{
-    const o=JSON.parse(await f.text());
+    const o=JSON.parse((await f.text()).replace(/^\uFEFF/,''));
     if(!valid(o)) throw new Error('위클리 백업 파일이 아닙니다.');
     if(!confirm('지금 이 브라우저의 기록을 백업 파일 내용으로 바꿀까요?')) return;
-    db=o;broken=false;$('warn').hidden=true;save();render();
+    db=o;broken=false;$('warn').hidden=true;save();load();render();$('bkMsg').textContent='불러왔습니다.';
   }catch(err){alert('불러오지 못했습니다: '+err.message);}
 };
 window.addEventListener('storage',e=>{if(e.key===KEY&&view!=='edit'){load();render();}});
