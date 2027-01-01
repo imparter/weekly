@@ -234,9 +234,14 @@ function pctOf(it,r){
     // 글자 칸은 적은 날이 1회
     s+=it.type==='text'?(cell(r,it.id,d*2).trim()?1:0):it.type==='two'?(score(cell(r,it.id,d*2))+score(cell(r,it.id,d*2+1)))/2:score(cell(r,it.id,d*2));
   }
-  return Math.min(100,Math.round(s/it.target*100));
+  //return Math.min(100,Math.round(s/it.target*100));
+  //평가시 최고항목 100% 이상되도록
+  return Math.round(s/it.target*100);
 }
-const avg=a=>{const v=a.filter(x=>x!==null);return v.length?Math.round(v.reduce((s,x)=>s+x,0)/v.length):null;};
+//const avg=a=>{const v=a.filter(x=>x!==null);return v.length?Math.round(v.reduce((s,x)=>s+x,0)/v.length):null;};
+//평균계산시에는 100%까지만 제한해서 평가함.
+const avg=a=>{const v=a.filter(x=>x!==null);return v.length?Math.round(v.reduce((s,x)=>s+Math.min(100,x),0)/v.length):null;};
+
 const fmt=p=>p===null?'–':p+'%';
 const hasData=w=>{const r=db.weeks[w];return !!r&&Object.values(r.m).some(a=>a.some(v=>v));};
 function summary(w){
