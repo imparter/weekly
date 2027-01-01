@@ -23,6 +23,8 @@ button.on,button.primary{background:#5c4a2a;border-color:#5c4a2a;color:#fff}
 .warn{background:#fbe9e9;color:#7a1a2a;border-radius:8px;padding:8px;margin:8px 0}
 .scroll{overflow-x:auto;background:#fff;border:1px solid #c9bfae}
 table{border-collapse:collapse;width:100%}
+.rep td,.rep th{padding:3px 5px;font-size:12px}
+.rep td.name{min-width:90px}
 th,td{border:1px solid #c9bfae;text-align:center;padding:2px;height:30px;font-weight:400}
 thead th{background:#eee8dd;font-weight:700}
 th.area{width:26px;background:#eee8dd;font-weight:700;font-size:12px;line-height:1.3}
@@ -84,6 +86,8 @@ td.m,.row button{touch-action:manipulation}
   td.m{width:5.2mm;min-width:0;font-size:10px}
   td.grp,td.tgt,td.t{font-size:8px}
   td.t div{max-height:5mm}
+  tr,.notes p{break-inside:avoid}
+  .rep td,.rep th{font-size:9px}
   h1{font-size:15px}h2{font-size:11px;margin:6px 0 3px}
   .sum{margin:5px 0}.sum div{padding:2px 8px}.sum b{font-size:11px}
   textarea,.empty{display:none!important}
@@ -101,6 +105,7 @@ td.m,.row button{touch-action:manipulation}
   <div class="bar noprint">
     <button id="vWeek" class="on">주간 입력</button>
     <button id="vTrend">추이</button>
+    <button id="vReport">기간 리포트</button>
     <button id="vEdit">목표 편집</button>
   </div>
   <div class="bar noprint">
@@ -109,7 +114,7 @@ td.m,.row button{touch-action:manipulation}
     <input type="file" id="file" accept=".txt,.json,text/plain,application/json" hidden>
   </div>
   <div id="bkMsg" class="hint noprint"></div>
-  <div class="bar">
+  <div class="bar" id="nav">
     <button id="prev" class="noprint" aria-label="지난 주">◀</button>
     <div class="range" id="range"></div>
     <button id="next" class="noprint" aria-label="다음 주">▶</button>
@@ -354,6 +359,57 @@ function trendHTML(){
   return h+'</tbody></table></div><p class="hint noprint">월 평균은 그 달에 시작한 주들의 평균입니다. 날짜를 누르면 그 주로 이동합니다.</p>';
 }
 
+// ── 기간 리포트 ──
+let rFrom='',rTo='',rNotes=true;
+function reportData(){
+  const weeks=[];
+  for(let w=sundayOf(dateOf(rFrom));w<=rTo;w=addDays(w,7)) weeks.push(w);
+  // %는 표시가 있는 주만 평균한다
+  const done=weeks.filter(hasData);
+  const names=['전체',...AREAS];
+  const total=names.map((a,n)=>[a,avg(done.map(w=>summary(w)[n][1]))]);
+  const map=new Map();
+  done.forEach(w=>planFor(w).items.forEach(it=>{
+    if(!it.target||!it.name.trim()) return;
+    const p=pctOf(it,rec(w)),e=map.get(it.id)||{list:[]};
+    e.it=it;e.list.push(p);map.set(it.id,e);
+  }));
+  const items=ordered([...map.values()].map(e=>e.it)).filter(i=>map.has(i.id)).map(it=>({it,pct:avg(map.get(it.id).list),n:map.get(it.id).list.length}));
+  const months=[...new Set(done.map(w=>w.slice(0,7)))].map(m=>{
+    const list=done.filter(w=>w.startsWith(m));
+    return {label:`${m.slice(0,4)}년 ${Number(m.slice(5))}월`,n:list.length,vals:names.map((a,n)=>avg(list.map(w=>summary(w)[n][1])))};
+  });
+  const notes=[];
+  weeks.forEach(w=>{
+    const r=rec(w),lines=[];
+    ordered(planFor(w).items).filter(i=>i.type==='text').forEach(it=>{
+      for(let d=0;d<7;d++){const v=cell(r,it.id,d*2);if(v) lines.push(`${DAYS[d]} · ${it.name}: ${v}`);}
+    });
+    if(r.memo) lines.push('총평: '+r.memo);
+    if(lines.length) notes.push({week:w,lines});
+  });
+  return {weeks,done,names,total,items,months,notes};
+}
+const countText=d=>`총 ${d.weeks.length}주 중 ${d.done.length}주 기록`;
+const periodText=()=>`${rFrom.replace(/-/g,'.')} ~ ${rTo.replace(/-/g,'.')}`;
+function reportHTML(){
+  let h=`<div class="bar noprint"><label>시작 <input type="date" data-r="from" value="${rFrom}"></label><label>끝 <input type="date" data-r="to" value="${rTo}"></label><label><input type="checkbox" data-r="notes"${rNotes?' checked':''}> 총평·메세지 기록 넣기</label></div>`;
+  if(!rFrom||!rTo||rFrom>rTo) return h+'<p class="warn">시작일이 끝나는 날보다 앞서도록 골라 주세요.</p>';
+  const d=reportData();
+  h+=`<h2>기간 리포트 ${periodText()}</h2><p class="hint">${countText(d)} · %는 표시가 있는 주만 평균하며, 기간에 걸친 주는 일~토 전체를 셉니다.</p>`;
+  h+='<div class="sum">'+d.total.map(([n,p])=>`<div>${n} <b>${fmt(p)}</b></div>`).join('')+'</div>';
+  if(!d.done.length) h+='<p class="hint">이 기간에는 표시한 기록이 없습니다.</p>';
+  else{
+    h+='<h2>항목별 평균</h2><div class="scroll"><table class="rep"><thead><tr><th>영역</th><th>항목</th><th>주 목표</th><th>기록 주</th><th>평균</th></tr></thead><tbody>';
+    d.items.forEach(({it,pct,n})=>h+=`<tr><td>${it.area}</td><td class="name">${esc(it.name)} ${esc(it.detail)}</td><td>${it.target}/W</td><td>${n}</td><td class="pct">${fmt(pct)}</td></tr>`);
+    h+='</tbody></table></div><h2>월별 흐름</h2><div class="scroll"><table class="rep"><thead><tr><th>월</th><th>기록 주</th>'+d.names.map(n=>`<th>${n}</th>`).join('')+'</tr></thead><tbody>';
+    d.months.forEach(m=>h+=`<tr><td>${m.label}</td><td>${m.n}</td>${m.vals.map(v=>`<td>${fmt(v)}</td>`).join('')}</tr>`);
+    h+='</tbody></table></div>';
+  }
+  if(rNotes&&d.notes.length) h+='<h2>주별 기록</h2><div class="notes">'+d.notes.map(x=>`<p><b>${rangeText(x.week)}</b>\n${esc(x.lines.join('\n'))}</p>`).join('')+'</div>';
+  return h;
+}
+
 function editHTML(){
   const later=db.plans.map(p=>p.from).filter(f=>f>week).sort()[0];
   let h=`<p class="hint"><b>${md(week)} 주부터</b> 적용됩니다${later?` (${md(later)} 주에 따로 바꾼 목표가 있어 그 전 주까지)`:''}. 그 전 주의 목표와 기록은 그대로 남습니다. 6월에 새로 정할 때는 ◀ ▶로 시작할 주를 고른 뒤 편집하세요.</p>`;
@@ -407,12 +463,13 @@ function render(){
   renderTerm();
   const sc=document.querySelector('.scroll'),x=sc?sc.scrollLeft:0;
   $('range').textContent=rangeText(week);
-  $('main').innerHTML=view==='week'?weekHTML():view==='trend'?trendHTML():editHTML();
+  $('main').innerHTML=view==='week'?weekHTML():view==='trend'?trendHTML():view==='report'?reportHTML():editHTML();
+  $('nav').style.display=view==='report'?'none':'';
   const n=document.querySelector('.scroll');if(n) n.scrollLeft=x;
   $('tools').style.display=view==='edit'?'none':'';
-  $('img').hidden=view!=='week';
+  $('img').hidden=view!=='week'&&view!=='report';
   $('imgs').innerHTML='';
-  [['vWeek','week'],['vTrend','trend'],['vEdit','edit']].forEach(([id,v])=>$(id).classList.toggle('on',view===v));
+  [['vWeek','week'],['vTrend','trend'],['vEdit','edit'],['vReport','report']].forEach(([id,v])=>$(id).classList.toggle('on',view===v));
 }
 
 const dirty=()=>view==='edit'&&JSON.stringify([draft,vdraft])!==JSON.stringify([planFor(week).items,versesFor(week)]);
@@ -427,6 +484,17 @@ function go(w,v=view){
 $('vWeek').onclick=()=>go(week,'week');
 $('vTrend').onclick=()=>go(week,'trend');
 $('vEdit').onclick=()=>go(week,'edit');
+$('vReport').onclick=()=>{
+  // 처음에는 이번 텀(가장 최근 6월 1일)부터 오늘까지
+  if(!rFrom){const t=new Date();rFrom=`${t.getMonth()>=5?t.getFullYear():t.getFullYear()-1}-06-01`;rTo=keyOf(t);}
+  go(week,'report');
+};
+$('main').addEventListener('change',e=>{
+  const k=e.target.dataset.r;
+  if(!k) return;
+  if(k==='from') rFrom=e.target.value;else if(k==='to') rTo=e.target.value;else rNotes=e.target.checked;
+  render();
+});
 $('prev').onclick=()=>go(addDays(week,-7));
 $('next').onclick=()=>go(addDays(week,7));
 $('today').onclick=()=>go(sundayOf(new Date()));
@@ -515,6 +583,27 @@ function pages(){
     });
   }
   page();
+  if(view==='report'){
+    if(!rFrom||!rTo||rFrom>rTo) return [];
+    const d=reportData(),rh=34;
+    const table=(widths,head,rows)=>{
+      const line=(cells,o)=>{let x=M;cells.forEach((c,i)=>{box(x,y,widths[i],rh,c,o);x+=widths[i];});y+=rh;};
+      const top=()=>line(head,{fill:'#eee8dd',bold:true});
+      if(y+rh*2>H-M) page();
+      top();
+      rows.forEach(c=>{if(y+rh>H-M){page();top();}line(c);});
+      y+=20;
+    };
+    para(`기간 리포트   ${periodText()}`,32,true);
+    para(countText(d),20);
+    para(d.total.map(([n,p])=>`${n} ${fmt(p)}`).join('    '),24,true);y+=10;
+    if(d.done.length){
+      table([130,580,130,130,170],['영역','항목','주 목표','기록 주','평균'],d.items.map(({it,pct,n})=>[it.area,`${it.name} ${it.detail}`,it.target+'/W',n,fmt(pct)]));
+      table([250,140,150,150,150,150,150],['월','기록 주',...d.names],d.months.map(m=>[m.label,m.n,...m.vals.map(fmt)]));
+    }
+    if(rNotes) d.notes.forEach(x=>{para(rangeText(x.week),22,true);x.lines.forEach(t=>para(t,19));y+=8;});
+    return out;
+  }
   para(`위클리 평가   ${rangeText(week)}`,32,true);y+=10;
   const items=ordered(planFor(week).items),r=rec(week);
   const term=versesFor(week).term;
@@ -565,7 +654,7 @@ $('img').onclick=()=>{
     // 공유 창이 오류 없이 안 열릴 수 있으므로 이미지를 항상 먼저 화면에 보여 준다
     $('imgs').innerHTML='<p class="hint">이미지를 길게 눌러 저장할 수 있습니다.</p>'+urls.map(u=>`<img src="${u}" alt="위클리 평가 이미지">`).join('');
     $('imgs').scrollIntoView();
-    const files=urls.map((u,i)=>toFile(u,`위클리_${week}_${i+1}.png`));
+    const files=urls.map((u,i)=>toFile(u,`위클리_${view==='report'?'리포트_'+rFrom+'_'+rTo:week}_${i+1}.png`));
     if(navigator.canShare&&navigator.canShare({files})) navigator.share({files}).catch(()=>{});
   }catch(err){warn('이미지 처리 중 오류: '+err.message);}
 };
