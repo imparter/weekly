@@ -140,7 +140,7 @@ const KEY='wkplan-v1';
 const AREAS=['영적','신체적','지적','사회적'];
 const DAYS=['일','월','화','수','목','금','토'];
 const MARKS=['','O','△','X'];
-const TYPES={check:'체크 1칸',two:'읽기·적용 2칸',text:'글자 입력(점수 없음)'};
+const TYPES={check:'체크 1칸',two:'읽기·적용 2칸',text:'글자 입력'};
 
 // 영적 영역의 분류. 항목이 없는 분류는 빈칸 줄로 보여 주고 거기서 추가한다
 const SGROUPS=['말씀','메세지','기도','교제','증거','성품','사역'];
@@ -222,11 +222,12 @@ const cell=(r,id,i)=>(r.m[id]||[])[i]||'';
 
 const score=v=>v==='O'?1:v==='△'?0.5:0;
 function pctOf(it,r){
-  if(it.type==='text'||it.type==='empty') return null;
+  if(it.type==='empty') return null;
   if(!(it.target>0)) return null;
   let s=0;
   for(let d=0;d<7;d++){
-    s+=it.type==='two'?(score(cell(r,it.id,d*2))+score(cell(r,it.id,d*2+1)))/2:score(cell(r,it.id,d*2));
+    // 글자 칸은 적은 날이 1회
+    s+=it.type==='text'?(cell(r,it.id,d*2).trim()?1:0):it.type==='two'?(score(cell(r,it.id,d*2))+score(cell(r,it.id,d*2+1)))/2:score(cell(r,it.id,d*2));
   }
   return Math.min(100,Math.round(s/it.target*100));
 }
@@ -327,7 +328,7 @@ function weekHTML(){
   });
   if(long.length) h+='<h2>기록</h2><div class="notes">'+long.map(t=>`<p>${esc(t)}</p>`).join('')+'</div>';
   h+=`<h2${r.memo?'':' class="empty"'}>이번 주 총평</h2><textarea id="memo" class="noprint" placeholder="잘한 점, 아쉬운 점, 다음 주 다짐">${esc(r.memo)}</textarea><div id="notesPrint">${esc(r.memo)}</div>`;
-  h+='<p class="hint noprint">칸을 누를 때마다 빈칸 → O → △ → X 순서로 바뀝니다. 목표가 있는 항목은 (O=1, △=0.5) ÷ 주 목표로 계산하고, QT는 읽기·적용 두 칸의 평균이 하루 점수입니다. 목표가 없는 항목은 표시만 남기고 평가하지 않습니다. 목표는 ‘목표 편집’에서 바꿀 수 있습니다. 전체·영역 평균은 %가 있는 항목만 셉니다.</p>';
+  h+='<p class="hint noprint">칸을 누를 때마다 빈칸 → O → △ → X 순서로 바뀝니다. 목표가 있는 항목은 (O=1, △=0.5) ÷ 주 목표로 계산하고, QT는 읽기·적용 두 칸의 평균이 하루 점수이고, 글자 칸은 적은 날을 1회로 셉니다. 목표가 없는 항목은 표시만 남기고 평가하지 않습니다. 목표는 ‘목표 편집’에서 바꿀 수 있습니다. 전체·영역 평균은 %가 있는 항목만 셉니다.</p>';
   return h;
 }
 
@@ -343,7 +344,7 @@ function trendHTML(){
   // 월 평균은 화면에 보이는 12주 밖의 주도 포함한다
   cols.filter(c=>c.m).forEach(c=>c.list=Object.keys(db.weeks).filter(x=>x.slice(0,7)===c.m&&x<=week&&hasData(x)));
   const items=new Map();
-  weeks.slice().reverse().forEach(w=>planFor(w).items.forEach(i=>{if(i.type!=='text'&&!items.has(i.id)) items.set(i.id,i);}));
+  weeks.slice().reverse().forEach(w=>planFor(w).items.forEach(i=>{if((i.type!=='text'||i.target>0)&&!items.has(i.id)) items.set(i.id,i);}));
   const itemPct=(id,w)=>{const it=planFor(w).items.find(i=>i.id===id);return it?pctOf(it,rec(w)):null;};
   const row=(label,fn,cls='')=>`<tr class="${cls}"><td class="name">${label}</td>`+cols.map(c=>c.w?`<td>${fmt(fn(c.w))}</td>`:`<td class="mon">${fmt(avg(c.list.map(fn)))}</td>`).join('')+'</tr>';
   let h='<h2>주별 · 월별 평가 (선택한 주까지 최근 12주)</h2><div class="scroll"><table class="trend"><thead><tr><th>항목</th>';
@@ -542,7 +543,7 @@ function pages(){
       else box(x,y,dw*2,rh,cell(r,it.id,d*2),{size:it.type==='text'?15:20});
       x+=dw*2;
     }
-    box(x,y,pw,rh,it.type==='text'||it.type==='empty'?'':fmt(pctOf(it,r)),{bold:true});
+    box(x,y,pw,rh,it.type==='empty'||(it.type==='text'&&!it.target)?'':fmt(pctOf(it,r)),{bold:true});
     y+=rh;
   });
   y+=16;
